@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MatchStatus {
+  OPEN
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum AmlStatus {
+  UNSCREENED
+  CLEAR
+  REVIEW
+  BLOCKED
+}
+
+model User {
+  id               String       @id @default(cuid())
+  walletAddress    String?      @unique
+  displayName      String       @unique
+  elo              Int          @default(1200)
+  amlStatus        AmlStatus    @default(UNSCREENED)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  whiteMatches     ChessMatch[] @relation("WhitePlayer")
+  blackMatches     ChessMatch[] @relation("BlackPlayer")
+  auditEntries     AuditLog[]
+
+  @@index([elo])
+  @@index([amlStatus])
+}
+
+model ChessMatch {
+  id               String       @id @default(cuid())
+  whitePlayerId    String
+  blackPlayerId    String?
+  status           MatchStatus  @default(OPEN)
+  timeControl      String
+  initialFen       String       @default("startpos")
+  currentFen       String       @default("startpos")
+  stakeAtomic      BigInt
+  totalPotAtomic   BigInt
+  feeAtomic        BigInt
+  winnerPayoutAtomic BigInt
+  feeBps           Int          @default(150)
+  chainId          Int          @default(137)
+  contractMatchId  String?      @unique
+  result           String?
+  winnerId         String?
+  idempotencyKey   String       @unique
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  whitePlayer      User         @relation("WhitePlayer", fields: [whitePlayerId], references: [id])
+  blackPlayer      User?        @relation("BlackPlayer", fields: [blackPlayerId], references: [id])
+  plies            ChessPly[]
+  chainEvents      ChainEvent[]
+  transactions     WagerTransaction[]
+
+  @@index([status, createdAt])
+  @@index([whitePlayerId, createdAt])
+  @@index([blackPlayerId, createdAt])
+}
+
+model ChessPly {
+  id          String     @id @default(cuid())
+  matchId     String
+  ply         Int
+  san         String
+  fen         String
+  createdAt   DateTime   @default(now())
+  match       ChessMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, ply])
+  @@index([matchId, createdAt])
+}
+
+model WagerTransaction {
+  id              String     @id @default(cuid())
+  matchId         String
+  operation       String
+  actorAddress    String
+  amountAtomic    BigInt?
+  txHash          String?    @unique
+  status          String
+  idempotencyKey  String     @unique
+  confirmations   Int        @default(0)
+  lastErrorCode   String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  match           ChessMatch @relation(fields: [matchId], references: [id])
+
+  @@index([matchId, operation, status])
+}
+
+model IdempotencyRecord {
+  key          String   @id
+  actorHash    String
+  operation    String
+  payloadHash  String
+  responseJson Json?
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@index([expiresAt])
+  @@index([actorHash, operation])
+}
+
+model GeoDecision {
+  id          String   @id @default(cuid())
+  sessionHash String
+  countryCode String
+  allowed     Boolean
+  provider    String
+  reasonCode  String?
+  createdAt   DateTime @default(now())
+
+  @@index([sessionHash, createdAt])
+  @@index([countryCode, allowed])
+}
+
+model AmlScreening {
+  id              String    @id @default(cuid())
+  walletHash      String
+  status          AmlStatus
+  provider        String
+  riskScore       Int?
+  reasonCode      String?
+  screenedAt      DateTime  @default(now())
+
+  @@index([walletHash, screenedAt])
+  @@index([status, screenedAt])
+}
+
+model OracleSignature {
+  id             String   @id @default(cuid())
+  matchId        String   @unique
+  domainChainId  Int
+  messageHash    String
+  signatureRef   String
+  signerKeyId    String
+  issuedAt       DateTime @default(now())
+  expiresAt      DateTime
+  consumedAt     DateTime?
+
+  @@index([expiresAt, consumedAt])
+}
+
+model ChainEvent {
+  id            String     @id @default(cuid())
+  matchId       String?
+  txHash        String
+  logIndex      Int
+  blockNumber   BigInt
+  eventName     String
+  payload       Json
+  processedAt   DateTime?
+  createdAt     DateTime   @default(now())
+  match         ChessMatch? @relation(fields: [matchId], references: [id])
+
+  @@unique([txHash, logIndex])
+  @@index([blockNumber, processedAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  actor       User?    @relation(fields: [actorId], references: [id])
+  action      String
+  targetType  String
+  targetId    String?
+  requestId   String?
+  ipHash      String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}
+
+model PlatformConfig {
+  id                    String   @id @default("singleton")
+  usdcRecipientAddress  String?
+  recipientConfiguredByAdmin Boolean @default(false)
+  platformFeeBps        Int      @default(150)
+  updatedByHash         String?
+  updatedAt             DateTime @updatedAt
+}
+
+model SiweNonce {
+  nonceHash     String    @id
+  walletAddress String
+  messageHash   String
+  issuedAt      DateTime
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([expiresAt, consumedAt])
+  @@index([walletAddress, createdAt])
+}
+
+model WalletSession {
+  id            String   @id @default(cuid())
+  tokenHash     String   @unique
+  walletAddress String
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+
+  @@index([expiresAt])
+  @@index([walletAddress, createdAt])
+}

@@ -1,0 +1,15 @@
+# Secrets et configuration locale
+.env*
+
+# Dépendances et artefacts de build
+node_modules/
+.next/
+.next-*/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Système et outils locaux
+.DS_Store
+Thumbs.db
